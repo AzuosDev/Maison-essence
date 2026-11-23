@@ -5,16 +5,18 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { json } from 'express';
 import type { RequestHandler } from 'express';
-import type {
-  CorsOptions,
-} from '@nestjs/common/interfaces/external/cors-options.interface.js';
+import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface.js';
 import helmetImport from 'helmet';
 import type { HelmetOptions } from 'helmet';
 import { JsonLogger, logLevelsFor } from './common/json-logger.js';
 import { MailService } from './modules/mail/mail.service.js';
 import { rejectMongoOperators } from './common/mongo-operator-guard.js';
 import { attachRequestId } from './common/request-id.middleware.js';
-import { apiSecurityHeaders, docsSecurityHeaders } from './common/security-headers.js';
+import { respondToPreflight } from './common/cors-preflight.js';
+import {
+  apiSecurityHeaders,
+  docsSecurityHeaders,
+} from './common/security-headers.js';
 import { setupSwagger } from './common/swagger.js';
 import { MAX_IMPORT_BODY_SIZE } from './modules/catalog-import/catalog-import.constants.js';
 import type { Env } from './config/env.schema.js';
@@ -64,6 +66,23 @@ const helmet = helmetImport as unknown as (
 ) => RequestHandler;
 
 export const GLOBAL_PREFIX = 'api/v1';
+
+/**
+ * Quanto tempo o navegador guarda a resposta do preflight.
+ *
+ * Eram dez minutos, e o argumento era o checkout: várias chamadas seguidas
+ * sem repetir o `OPTIONS` a cada uma. O que a conta da plataforma mostrou e
+ * que a rajada não e o caso caro — o caso caro e a visita inteira. Toda
+ * chamada autenticada com preflight vencido custa *duas* invocações da
+ * função, e dez minutos vencem no meio de qualquer navegação com calma.
+ *
+ * Duas horas e o teto que os navegadores baseados em Chromium respeitam — o
+ * Firefox para em 24 h, o Safari em 10 min —, e pedir mais não guarda mais:
+ * só escreve um número que ninguém honra. Nada se afrouxa ao estender. O
+ * preflight não autoriza coisa alguma sozinho; quem recusa e o CORS da
+ * resposta real, e a sessão e conferida nela, não aqui.
+ */
+export const PREFLIGHT_MAX_AGE_SECONDS = 7200;
 
 /** Onde mora a documentação. Atrás de senha em produção (ver `swagger.ts`). */
 export const DOCS_PATH = `${GLOBAL_PREFIX}/docs`;
@@ -139,6 +158,8 @@ function catalogImportParser(): RequestHandler {
  *
  * A ordem dos middlewares e a própria defesa e não e alfabética:
  *
+ * 0. o preflight do CORS, que termina ali mesmo e não paga por nada do que
+ *    vem depois;
  * 1. os parsers, com o teto de tamanho, para que nada grande seja lido;
  * 2. o `requestId`, para que tudo o que vier depois — inclusive uma recusa —
  *    apareca no log com o mesmo identificador;
@@ -157,6 +178,10 @@ export function configureApp(app: INestApplication): INestApplication {
   // Antes de qualquer outra coisa: o que este método registrar já sai no
   // formato de log da aplicação.
   app.useLogger(new JsonLogger(logLevelsFor(nodeEnv)));
+
+  // O primeiro de todos: um preflight não tem corpo para ler, cookie para
+  // interpretar nem rota para encontrar. Ver `cors-preflight.ts`.
+  app.use(respondToPreflight(origins, PREFLIGHT_MAX_AGE_SECONDS));
 
   // Os parsers precisam ser trocados antes do `init()`, que registra os
   // padrão de 100 KB — o adaptador pula os dele ao ver que já há um parser
@@ -220,8 +245,8 @@ function corsFor(origins: readonly string[]): CorsOptions {
       callback(null, origin === undefined || origins.includes(origin));
     },
     credentials: true,
-    // Guarda o preflight por dez minutos: o checkout faz várias chamadas
-    // seguidas, e repetir o OPTIONS a cada uma custa uma ida ao servidor.
-    maxAge: 600,
+    // O mesmo número do fast-path, para que as duas respostas não contem
+    // histórias diferentes. Ver `PREFLIGHT_MAX_AGE_SECONDS`.
+    maxAge: PREFLIGHT_MAX_AGE_SECONDS,
   };
 }
