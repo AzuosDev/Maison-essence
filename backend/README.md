@@ -1073,8 +1073,8 @@ nao para a raiz. O caminho inteiro, na ordem:
 
 **1. Importar.** Em *Add New > Project*, escolha o repositorio e, em
 *Configure Project*, defina **Root Directory = `backend`**. Framework Preset
-fica em *Other*: quem decide o que roda e o `vercel.json`, que reescreve toda
-rota para `/api/index`. A versao do Node vem de `engines.node` no
+fica em *Other*: quem decide o que roda e o `vercel.json`, que reescreve
+`/api/v1/*` — e so ele — para `/api/index`. A versao do Node vem de `engines.node` no
 `package.json` (o campo `functions.runtime` do `vercel.json` so aceita runtimes
 de terceiros no formato `pacote@versao`).
 
@@ -1180,6 +1180,80 @@ segredo nao estiver no ambiente. Feito isso:
 Depois disso, `GET /api/v1/health` deve responder `status: ok` com
 `database.status: connected`, e o login do super-admin deve funcionar exigindo
 a troca de senha — que sao os tres criterios de aceite do deploy.
+
+## Segurando a conta da Vercel
+
+O plano Hobby da Vercel para quando o mes passa de 1 M de requisicoes de CDN,
+1 M de invocacoes de funcao ou 4 h de Fluid Active CPU — e em 23/11/2026 a
+conta foi pausada por isso. A investigacao nao achou polling nenhum no
+frontend: o que gastava era o custo por requisicao, somado em tres frentes.
+As tres defesas abaixo estao no codigo; a quarta se configura no painel.
+
+### So o prefixo da API invoca a funcao
+
+O `vercel.json` reescrevia `/(.*)` para `/api/index`. Qualquer caminho subia o
+Nest inteiro: `/wp-login.php`, `/.env`, `/.git/config`, o favicon que o
+navegador pede sozinho — e scanner automatico bate nessas portas o dia
+inteiro, sem precisar saber que ha uma loja aqui. Cada batida era uma
+invocacao cobrada para responder 404.
+
+Agora so `/api/v1` e `/api/v1/*` chegam na funcao. O resto morre na borda, com
+o 404 da propria plataforma, de graca.
+
+**Consequencia:** rota nova precisa nascer sob o prefixo global. Um controller
+montado fora dele existe no Nest e e inalcancavel em producao — o sintoma e
+404 em producao com a rota respondendo no `start:dev`.
+
+### O preflight nao acorda a aplicacao
+
+Toda chamada com `Authorization` ou corpo JSON dispara um `OPTIONS` antes.
+Era meia visita a mais: o Nest subia, montava o container e atravessava
+helmet, compressao e parser de cookie para responder 204 sem corpo.
+
+`respondToPreflight` (`src/common/cors-preflight.ts`) e hoje o primeiro
+middleware da pilha e encerra ali mesmo, e `PREFLIGHT_MAX_AGE_SECONDS` subiu
+de 600 para 7200 — o teto que o Chromium respeita. Na pratica, uma sessao do
+painel paga um preflight por rota a cada duas horas, e nao um a cada dez
+minutos.
+
+### As janelas de cache da borda
+
+`src/common/cache-control.ts` tem os dois numeros, e mexer neles e mexer num
+acordo, nao num parametro:
+
+| Constante        | `s-maxage` | `stale-while-revalidate` | Quem usa                       |
+| ---------------- | ---------- | ------------------------ | ------------------------------ |
+| `CATALOG_CACHE`  | 300 s      | 1800 s                   | produtos, categorias, entrega  |
+| `SETTINGS_CACHE` | 300 s      | 600 s                    | configuracoes, paginas, cupons |
+
+O acordo e este: entre salvar no painel e ver na loja aberta podem passar
+cinco minutos, quinze no pior caso da janela de `stale-while-revalidate`. A
+dona aceitou isso por escrito em 23/11/2026, depois de a conta ser pausada.
+Quem baixar os numeros esta devolvendo invocacao para a conta; quem subir
+esta mudando o acordo. `cache-control.spec.ts` prende o teto.
+
+Vale lembrar que um `304` **nao** e de graca aqui: ele economiza corpo, nao
+invocacao. Quando a borda decide revalidar, a funcao acorda do mesmo jeito. E
+por isso que o frontend tambem parou de revalidar ao focar a aba.
+
+### O que configurar no painel (nao esta no codigo)
+
+Em *Project > Firewall*:
+
+1. **Bot Protection** ligado em *Challenge* (gratis no Hobby) — e o que corta
+   crawler e scanner antes de a borda contar a requisicao.
+2. **Regra `scanners`**, acao *Deny*, condicao *Request Path* `matches regex`
+   com `^/(wp-|xmlrpc|\.env|\.git|vendor/|phpmyadmin)|\.php$` — redundante
+   com a primeira defesa do codigo, e de proposito: defesa que depende de um
+   arquivo so e defesa que some num refactor.
+3. **Regra de rate limit** (se o plano permitir), *Request Path* comecando com
+   `/api/v1/`, 60 req/min por IP, acao *Deny*. Em `/api/v1/auth/`, uma segunda
+   regra com 10 req/min.
+
+O rate limit em codigo ficou para depois, de proposito: `@nestjs/throttler`
+com memoria local nao funciona em serverless (cada instancia tem a sua), e a
+alternativa — Upstash Redis — custa uma conta nova e uma ida a rede por
+requisicao. Se o Firewall segurar, nao precisa existir.
 
 ## Scripts
 
