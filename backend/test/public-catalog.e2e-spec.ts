@@ -199,7 +199,7 @@ describe('catalogo publico (e2e)', () => {
       const response = await list().expect(200);
 
       expect(response.headers['cache-control']).toBe(
-        'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+        'public, max-age=0, s-maxage=300, stale-while-revalidate=1800',
       );
     });
 
@@ -864,7 +864,7 @@ describe('catalogo publico (e2e)', () => {
         .get(`${API}/categories`)
         .expect(200);
 
-      expect(response.headers['cache-control']).toContain('s-maxage=60');
+      expect(response.headers['cache-control']).toContain('s-maxage=300');
     });
   });
 });

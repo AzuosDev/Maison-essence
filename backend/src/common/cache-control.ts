@@ -9,11 +9,27 @@ export interface CdnCacheOptions {
   staleWhileRevalidate: number;
 }
 
-/** Catálogo público: muda quando a dona mexe no painel, não a cada minuto. */
-export const CATALOG_CACHE: CdnCacheOptions = { sMaxAge: 60, staleWhileRevalidate: 300 };
+/**
+ * Catálogo público: cinco minutos na borda, meia hora servindo o vencido.
+ *
+ * Era um minuto, e um minuto era caro pelo motivo errado. Nome, foto e preço
+ * de perfume mudam quando a dona edita — algumas vezes por semana —, e não a
+ * cada minuto; mas a borda não sabe disso e ia perguntar sessenta vezes por
+ * hora, cada pergunta uma invocação cobrada, para ouvir a mesma resposta.
+ *
+ * Cinco minutos e o atraso máximo entre salvar um produto e vê-lo na vitrine,
+ * e e o número que a dona aprovou sabendo disso. A janela de
+ * `stale-while-revalidate` longa e o que tira o cold start do caminho de quem
+ * chega: passada a janela, a visitante recebe a versão guardada na hora e a
+ * atualização acontece atrás dela.
+ */
+export const CATALOG_CACHE: CdnCacheOptions = {
+  sMaxAge: 300,
+  staleWhileRevalidate: 1800,
+};
 
 /**
- * Configurações da loja e páginas institucionais: trinta segundos.
+ * Configurações da loja e páginas institucionais: cinco minutos.
  *
  * Eram cinco minutos de `s-maxage` com dez de `stale-while-revalidate`, com a
  * justificativa de que o ETag encurtaria a janela depois de uma alteração.
@@ -26,18 +42,20 @@ export const CATALOG_CACHE: CdnCacheOptions = { sMaxAge: 60, staleWhileRevalidat
  * Quem mexe no painel conclui, com razão, que o painel não gravou.
  *
  * São lidas em *toda* página — cabeçalho, rodapé, barra de avisos, banners da
- * home e o botão do WhatsApp saem daqui —, então a borda continua existindo:
- * trinta segundos ainda absorvem a rajada de quem chega por um link
- * compartilhado, que e o tráfego que esta janela foi criada para segurar. O
- * que sai e a promessa de que a dona pode esperar sentada.
+ * home e o botão do WhatsApp saem daqui —, e por isso a janela de meio minuto
+ * se tornou o item mais caro da conta: era a resposta mais pedida da loja,
+ * perguntada de novo a cada trinta segundos.
  *
- * O `stale-while-revalidate` ficou curto, e não zerado: ele e o que evita que
- * a primeira visitante depois de cada janela pague o tempo de a função
- * acordar. Entre ver a moldura da loja meio minuto atrasada e ver a página
- * parada esperando um cold start, o atraso e o mal menor — e o prejuízo dele
- * agora e de um minuto e meio no pior caso, não de quinze.
+ * Cinco minutos e o acordo que a dona fez por escrito, ciente do preço: entre
+ * salvar um banner e vê-lo na loja aberta podem passar cinco minutos — dez
+ * contando a janela de `stale-while-revalidate`, que segue existindo para que
+ * ninguém espere um cold start. O painel continua imediato; quem espera e a
+ * segunda aba.
  */
-export const SETTINGS_CACHE: CdnCacheOptions = { sMaxAge: 30, staleWhileRevalidate: 60 };
+export const SETTINGS_CACHE: CdnCacheOptions = {
+  sMaxAge: 300,
+  staleWhileRevalidate: 600,
+};
 
 /**
  * Monta o `Cache-Control` das rotas públicas.
@@ -52,7 +70,10 @@ export const SETTINGS_CACHE: CdnCacheOptions = { sMaxAge: 30, staleWhileRevalida
  * em fila: passado o s-maxage, a CDN entrega o conteúdo vencido na hora e
  * busca o novo por trás.
  */
-export function cacheControlOf({ sMaxAge, staleWhileRevalidate }: CdnCacheOptions): string {
+export function cacheControlOf({
+  sMaxAge,
+  staleWhileRevalidate,
+}: CdnCacheOptions): string {
   return `public, max-age=0, s-maxage=${sMaxAge}, stale-while-revalidate=${staleWhileRevalidate}`;
 }
 

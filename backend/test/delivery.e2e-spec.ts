@@ -494,7 +494,7 @@ describe('entrega (e2e)', () => {
       const primeira = await publicCities().expect(200);
 
       expect(primeira.headers['cache-control']).toBe(
-        'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+        'public, max-age=0, s-maxage=300, stale-while-revalidate=1800',
       );
 
       const revalidacao = await publicCities()
