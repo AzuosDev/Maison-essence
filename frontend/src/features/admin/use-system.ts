@@ -162,9 +162,17 @@ export function useHealth() {
   return useQuery({
     queryKey: adminKeys.health(),
     queryFn: ({ signal }) => fetchHealth(signal),
-    // Saúde e uma leitura do agora: não vale guardar.
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    /*
+     * Saúde e uma leitura do agora — e, justamente por isso, a consulta que
+     * mais custava: `staleTime: 0` com revalidação ao focar a aba refazia a
+     * chamada a cada ida e volta ao painel, e esta rota verifica o banco.
+     *
+     * Agora quem pede o agora e quem quer o agora: a página tem o botão de
+     * recarregar, e `refetch()` ignora o `staleTime`. Deixar a aba aberta não
+     * consulta mais nada sozinho.
+     */
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

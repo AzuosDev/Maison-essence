@@ -18,24 +18,26 @@ import type { PublicPageSummary, PublicSettings } from './settings.types';
  * a mão — coisa que se vê na revisão. Sem ele, o segundo `useQuery` seria
  * indistinguível do primeiro.
  *
- * ## Por que um minuto, e por que a volta para a aba revalida
+ * ## Por que cinco minutos, e por que a volta para a aba não revalida mais
  *
- * O `staleTime` era de meia hora, com o argumento de que nada disto muda
- * durante uma visita. Muda, sim, para uma pessoa: a dona, que edita no painel
- * — quase sempre numa aba — e vai conferir na loja, noutra. A aba da loja tem
- * o seu próprio cache do TanStack Query: o `invalidateQueries` que o painel
- * dispara ao salvar não atravessa para ela. Com meia hora de `staleTime` e
- * `refetchOnWindowFocus` desligado, aquela aba ficava congelada até um
- * recarregamento completo, e trocar um banner de vaga parecia não ter sido
- * gravado.
+ * Esta e a resposta mais pedida da loja: cabeçalho, rodapé, barra de avisos,
+ * banners da home e o botão do WhatsApp saem daqui, em toda página. Ela já
+ * revalidou a cada minuto e a cada volta para a aba, pelo motivo certo — a
+ * dona edita no painel, numa aba, e vai conferir na loja, noutra, e o
+ * `invalidateQueries` do painel não atravessa para lá.
  *
- * Um minuto, e revalidando ao voltar para a aba, e o que torna "salvei ali,
- * olho aqui" previsível. Não custa resposta: a rota devolve `ETag`, então a
- * revalidação que não encontra novidade e um `304` sem corpo.
+ * O que derrubou esse arranjo foi a conta. Um `304` e barato em bytes e caro
+ * em invocação: numa API serverless, a revalidação que não encontra novidade
+ * acorda a função do mesmo jeito. Somadas, essas revalidações foram o que
+ * estourou o limite do plano — e a dona escolheu, por escrito, esperar.
+ *
+ * Cinco minutos de `staleTime`, sem revalidar ao focar a aba. A aba da loja
+ * deixada aberta mostra o estado de até cinco minutos atrás; um F5 mostra o
+ * de agora, e o painel continua imediato para quem esta editando.
  */
 
-/** Um minuto, como o resto do catálogo. */
-const STALE_TIME_MS = 60_000;
+/** Cinco minutos: o mesmo acordo que a borda da CDN guarda. */
+const STALE_TIME_MS = 5 * 60_000;
 
 interface StoreSettingsContextValue {
   settings: PublicSettings | undefined;
@@ -60,16 +62,15 @@ export function StoreSettingsProvider({ children }: { children: ReactNode }) {
     queryKey: settingsKeys.settings(),
     queryFn: ({ signal }) => fetchSettings(signal),
     staleTime: STALE_TIME_MS,
-    // Contra o padrão da aplicação, e pelo motivo escrito acima: esta e a
-    // resposta que a dona edita noutra aba e vem conferir nesta.
-    refetchOnWindowFocus: true,
+    // Volta ao padrão da aplicação: ver o cabeçalho deste arquivo.
+    refetchOnWindowFocus: false,
   });
 
   const pages = useQuery({
     queryKey: settingsKeys.pages(),
     queryFn: ({ signal }) => fetchInstitutionalPages(signal),
     staleTime: STALE_TIME_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const value = useMemo(
