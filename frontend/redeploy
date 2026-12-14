@@ -1,0 +1,8 @@
+Arquivo sem função no código: existe para ser tocado.
+
+Irmão do `backend/redeploy`. A Vercel decide por pasta o que reconstruir, e um
+commit que não toca em nada dentro de `frontend/` pode não acordar a loja.
+Mexer nesta linha junto com o do backend força os dois projetos a sair no mesmo
+push, sem fingir uma mudança em código de verdade.
+
+Último toque: 14/12/2026 — pedido de reconstrução dos dois projetos.
